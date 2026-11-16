@@ -1,6 +1,6 @@
 GO ?= go
 
-TOOLS = subdominer urleech probator
+TOOLS = subdominer urleech probator scoperate
 
 .PHONY: all build install vet fmt tidy clean
 

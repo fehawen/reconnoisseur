@@ -1,0 +1,55 @@
+scoperate
+-----------
+
+Filters JSONL records from stdin using the hostname in each record's url field.
+It accepts absolute URLs and bare hostnames, including wildcard hostnames.
+Accepted records are written unchanged to stdout, preserving every input field.
+
+
+Configuration
+
+    Both include and exclude are mandatory JSON arrays but either may be empty.
+
+    {
+        "include": [
+            "example.org",
+            "*.example.org"
+        ],
+        "exclude": [
+            "portal.example.org",
+            "*.test.company.com"
+        ]
+    }
+
+    Patterns are hostnames only: no scheme, port, path, or credentials.
+    Matching is case-insensitive.  A trailing DNS dot is ignored.
+    *.example.org matches one or more labels at any depth below example.org, but
+    does not match the apex itself.  The only supported wildcard syntax is a
+    leading *. and embedded or partial-label wildcards are rejected.
+
+
+Rule precedence
+
+    The most specific matching rule wins:
+
+    1. An exact hostname rule outranks any wildcard rule.
+    2. Among wildcard rules, the rule with more deeply nested suffix wins.
+    3. If equally specific include and exclude rules match, exclude wins.
+    4. A hostname with no matching include rule is rejected.
+
+    For example, an exact include for foo.bar.example.org wins over wildcard
+    excludes for both *.example.org and *.bar.example.org.  Conversely, an exact
+    exclude for foo.bar.example.org wins over an include for *.bar.example.org.
+
+
+Usage
+
+    scoperate -config scope.json < subdominer.jsonl > in-scope.jsonl
+
+    scoperate -config scope.json < urleech.jsonl > in-scope-urls.jsonl
+
+    The input must contain one JSON object per line and each object must have a
+    non-empty string url field containing an absolute URL with a hostname.
+    Invalid JSONL records or URLs stop processing with a line-numbered error on
+    stderr.  Only accepted records are emitted.  Ports, paths, queries, and
+    fragments do not affect scope matching.

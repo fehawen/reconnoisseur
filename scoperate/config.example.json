@@ -1,0 +1,10 @@
+{
+    "include": [
+        "example.org",
+        "*.example.org"
+    ],
+    "exclude": [
+        "foo.example.org",
+        "*.bar.company.com"
+    ]
+}
