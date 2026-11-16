@@ -98,7 +98,7 @@ func Run() error {
 	return app.Run(
 		"subdominer",
 		providerList,
-		normalize.Domain,
+		normalize.HostnameURL,
 		prepareResults,
 	)
 }

@@ -38,3 +38,12 @@ func Hostname(domain, hostname string) (normalized string, wildcard bool, err er
 
 	return hostname, false, nil
 }
+
+func HostnameURL(value, domain string) (string, error) {
+	normalized, _, err := Hostname(domain, value)
+	if err != nil {
+		return "", err
+	}
+
+	return normalized, nil
+}
