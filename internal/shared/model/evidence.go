@@ -18,6 +18,7 @@ type Evidence struct {
 	Reference  string `json:"reference,omitempty"`
 	Wildcard   bool   `json:"wildcard,omitempty"`
 
+	Method      string `json:"method,omitempty"`
 	StatusCode  int    `json:"status_code,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
 }
