@@ -2,22 +2,15 @@ package providers
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/fehawen/reconnoisseur/internal/shared/httpclient"
 	"github.com/fehawen/reconnoisseur/internal/shared/model"
 	"github.com/fehawen/reconnoisseur/internal/shared/normalize"
 	"github.com/fehawen/reconnoisseur/internal/shared/provider"
-)
-
-const (
-	waybackEndpoint    = "https://web.archive.org/cdx/search/cdx"
-	waybackResultLimit = 10000
+	"github.com/fehawen/reconnoisseur/internal/shared/wayback"
 )
 
 type WaybackProvider struct {
@@ -39,76 +32,14 @@ func (p *WaybackProvider) Query(
 		}
 	}
 
-	endpoint := p.BaseURL
-	if endpoint == "" {
-		endpoint = waybackEndpoint
-	}
-
-	baseURL, err := url.Parse(endpoint)
-	if err != nil || baseURL.Scheme == "" || baseURL.Host == "" {
-		return nil, &model.ProviderError{Reason: "invalid_endpoint"}
-	}
-
-	params := baseURL.Query()
-
-	params.Set("url", domain)
-	params.Set("matchType", "domain")
-	params.Set("output", "json")
-	params.Set("fl", "timestamp,original")
-	params.Set("collapse", "urlkey")
-	params.Set("limit", strconv.Itoa(waybackResultLimit))
-
-	baseURL.RawQuery = params.Encode()
-
-	body, err := httpclient.Get(ctx, client, baseURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	var rows [][]string
-	if err := json.Unmarshal(body, &rows); err != nil {
-		return nil, &model.ProviderError{
-			Reason: "invalid_response",
-			Err:    err,
-		}
-	}
-
-	if len(rows) == 0 {
-		return nil, nil
-	}
-
-	// CDX JSON includes a header row before the capture records.
-	header := rows[0]
-	timestampIndex := -1
-	originalIndex := -1
-
-	for i, field := range header {
-		switch field {
-		case "timestamp":
-			timestampIndex = i
-		case "original":
-			originalIndex = i
-		}
-	}
-
-	if timestampIndex < 0 || originalIndex < 0 {
-		return nil, &model.ProviderError{
-			Reason: "invalid_response",
-		}
-	}
+	captures, queryErr := wayback.Query(ctx, client, p.BaseURL, domain, false)
 
 	observedAt := time.Now().UTC()
-	results := make([]model.Result, 0)
+	results := make([]model.Result, 0, len(captures))
 
-	for _, row := range rows[1:] {
-		if timestampIndex >= len(row) || originalIndex >= len(row) {
-			return nil, &model.ProviderError{
-				Reason: "invalid_response",
-			}
-		}
-
-		timestamp := strings.TrimSpace(row[timestampIndex])
-		original := strings.TrimSpace(row[originalIndex])
+	for _, capture := range captures {
+		timestamp := strings.TrimSpace(capture.Timestamp)
+		original := strings.TrimSpace(capture.Original)
 		if timestamp == "" || original == "" {
 			continue
 		}
@@ -145,5 +76,5 @@ func (p *WaybackProvider) Query(
 		})
 	}
 
-	return results, nil
+	return results, queryErr
 }

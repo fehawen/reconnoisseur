@@ -21,6 +21,17 @@ Providers
         - VirusTotal
 
 
+    Wayback Machine uses sequential CDX resume-key pagination (10,000 captures
+    per page, at most 100 pages), with bounded retries for transient errors.
+    OTX URL-list queries retain the existing 20-page limit.  Both providers
+    remain subject to the existing two-minute per-provider timeout.
+
+    If retrieval fails after producing usable results, those results are
+    retained and the provider is logged with status "partial", a result count
+    and a failure reason.  A failure without usable results is logged as
+    "error".  Partial results are not a guarantee of complete coverage.
+
+
 API keys
 
     Configured through environment variables.

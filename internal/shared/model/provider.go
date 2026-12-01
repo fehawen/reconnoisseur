@@ -6,6 +6,7 @@ const (
 	StatusSuccess ProviderStatus = "success"
 	StatusEmpty   ProviderStatus = "empty"
 	StatusError   ProviderStatus = "error"
+	StatusPartial ProviderStatus = "partial"
 	StatusSkipped ProviderStatus = "skipped"
 )
 

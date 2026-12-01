@@ -36,6 +36,10 @@ func (l *Logger) LogProvider(
 		if count < 1 || reason != "" {
 			return errors.New("invalid successful provider status")
 		}
+	case model.StatusPartial:
+		if count < 1 || reason == "" {
+			return errors.New("invalid partial provider status")
+		}
 	case model.StatusEmpty:
 		if count != 0 || reason != "" {
 			return errors.New("invalid empty provider status")

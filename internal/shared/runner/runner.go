@@ -21,6 +21,7 @@ type Provider interface {
 	Name() string
 	APIKeyEnv() string
 	RequiresAPIKey() bool
+	// Query may return usable results together with an error indicating incomplete retrieval.
 	Query(
 		ctx context.Context,
 		domain string,
@@ -136,11 +137,11 @@ func (r *Runner) RunDomain(ctx context.Context, domain string) error {
 
 		cancel()
 
-		if queryErr != nil {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
+		if queryErr != nil && len(results) == 0 {
 			if err := r.logger.LogProvider(name, domain, model.StatusError, 0, providerErrorReason(queryErr)); err != nil {
 				return err
 			}
@@ -158,7 +159,13 @@ func (r *Runner) RunDomain(ctx context.Context, domain string) error {
 		}
 
 		if len(prepared) == 0 {
-			if err := r.logger.LogProvider(name, domain, model.StatusEmpty, 0, ""); err != nil {
+			status, reason := model.StatusEmpty, ""
+
+			if queryErr != nil {
+				status, reason = model.StatusError, providerErrorReason(queryErr)
+			}
+
+			if err := r.logger.LogProvider(name, domain, status, 0, reason); err != nil {
 				return err
 			}
 
@@ -171,7 +178,13 @@ func (r *Runner) RunDomain(ctx context.Context, domain string) error {
 			}
 		}
 
-		if err := r.logger.LogProvider(name, domain, model.StatusSuccess, len(prepared), ""); err != nil {
+		status, reason := model.StatusSuccess, ""
+
+		if queryErr != nil {
+			status, reason = model.StatusPartial, providerErrorReason(queryErr)
+		}
+
+		if err := r.logger.LogProvider(name, domain, status, len(prepared), reason); err != nil {
 			return err
 		}
 	}

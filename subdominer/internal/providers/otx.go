@@ -3,6 +3,8 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,10 +13,9 @@ import (
 	"github.com/fehawen/reconnoisseur/internal/shared/httpclient"
 	"github.com/fehawen/reconnoisseur/internal/shared/model"
 	"github.com/fehawen/reconnoisseur/internal/shared/normalize"
+	"github.com/fehawen/reconnoisseur/internal/shared/otx"
 	"github.com/fehawen/reconnoisseur/internal/shared/provider"
 )
-
-const otxPassiveDNSEndpoint = "https://otx.alienvault.com/api/v1/indicators/domain/"
 
 type OTXProvider struct {
 	provider.Metadata
@@ -35,13 +36,64 @@ func (p *OTXProvider) Query(
 		}
 	}
 
-	endpoint := p.BaseURL
-	if endpoint == "" {
-		endpoint = otxPassiveDNSEndpoint
+	base := p.BaseURL
+	if base == "" {
+		base = otx.DomainEndpoint
 	}
 
-	endpointURL, err := url.Parse(endpoint + url.PathEscape(domain) + "/passive_dns")
-	if err != nil {
+	observedAt := time.Now().UTC()
+	results, dnsErr := p.passiveDNS(ctx, domain, client, apiKey, base, observedAt)
+	items, urlErr := otx.URLs(ctx, client, base, domain, apiKey)
+	for _, item := range items {
+		u, err := url.Parse(item.URL)
+		if err != nil {
+			continue
+		}
+		hostname, wildcard, err := normalize.Hostname(domain, u.Hostname())
+		if err != nil {
+			continue
+		}
+		results = append(results, model.Result{
+			URL: hostname,
+			Evidence: []model.Evidence{{
+				Source:     p.Name(),
+				ObservedAt: observedAt,
+				SourceTime: provider.ParseTimestamp(item.Date),
+				RecordType: "threat-intelligence-url",
+				Reference:  item.URL,
+				StatusCode: item.HTTPCode,
+				Wildcard:   wildcard,
+			}},
+		})
+	}
+
+	if dnsErr != nil && urlErr != nil {
+		return results, &model.ProviderError{
+			Reason: "otx_both_endpoints_incomplete",
+			Err:    errors.Join(endpointError("passive_dns", dnsErr), endpointError("url_list", urlErr)),
+		}
+	}
+	return results, errors.Join(endpointError("passive_dns", dnsErr), endpointError("url_list", urlErr))
+}
+
+func endpointError(endpoint string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pe *model.ProviderError
+	reason := "provider_error"
+	if errors.As(err, &pe) && pe.Reason != "" {
+		reason = pe.Reason
+	}
+	return &model.ProviderError{
+		Reason: "otx_" + endpoint + "_" + reason,
+		Err:    fmt.Errorf("%s: %w", endpoint, err),
+	}
+}
+
+func (p *OTXProvider) passiveDNS(ctx context.Context, domain string, client *http.Client, apiKey, base string, observedAt time.Time) ([]model.Result, error) {
+	endpointURL, err := url.Parse(strings.TrimRight(base, "/") + "/" + url.PathEscape(domain) + "/passive_dns")
+	if err != nil || endpointURL.Host == "" || (endpointURL.Scheme != "http" && endpointURL.Scheme != "https") {
 		return nil, &model.ProviderError{
 			Reason: "invalid_endpoint",
 			Err:    err,
@@ -79,7 +131,6 @@ func (p *OTXProvider) Query(
 		}
 	}
 
-	observedAt := time.Now().UTC()
 	results := make([]model.Result, 0, len(response.PassiveDNS))
 
 	for _, record := range response.PassiveDNS {
