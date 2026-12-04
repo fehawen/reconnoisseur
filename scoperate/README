@@ -1,7 +1,7 @@
 scoperate
 -----------
 
-Filters JSONL records from stdin using the hostname in each record's url field.
+Filters JSONL records from stdin using each record's url field.
 It accepts absolute URLs and bare hostnames, including wildcard hostnames.
 Accepted records are written unchanged to stdout, preserving every input field.
 
@@ -17,20 +17,28 @@ Configuration
         ],
         "exclude": [
             "portal.example.org",
-            "*.test.company.com"
+            "*.test.company.com",
+            "*.foo.*",
+            "*/private/*"
         ]
     }
 
-    Patterns are hostnames only: no scheme, port, path, or credentials.
-    Matching is case-insensitive.  A trailing DNS dot is ignored.
-    *.example.org matches one or more labels at any depth below example.org, but
-    does not match the apex itself.  The only supported wildcard syntax is a
-    leading *. and embedded or partial-label wildcards are rejected.
+    Hostname rules accept exact hostnames or a leading *. wildcard.  Hostname
+    matching is case-insensitive.  A trailing DNS dot is ignored.  *.example.org
+    matches one or more labels at any depth below example.org, excluding the
+    apex.
+
+    Exclude also accepts a non-empty literal fragment between two asterisks.
+    For example, *.foo.* excludes a hostname or path containing .foo., and
+    *foo-bar* excludes a hostname or path containing foo-bar.  Asterisks match
+    any surrounding text, including an empty string.  Hostname checks are
+    case-insensitive.  Decoded path checks are case-sensitive.
 
 
 Rule precedence
 
-    The most specific matching rule wins:
+    A matching two-ended wildcard excludes the record.  For hostname rules,
+    the most specific matching rule wins:
 
     1. An exact hostname rule outranks any wildcard rule.
     2. Among wildcard rules, the rule with more deeply nested suffix wins.
@@ -49,7 +57,7 @@ Usage
     scoperate -config scope.json < urleech.jsonl > in-scope-urls.jsonl
 
     The input must contain one JSON object per line and each object must have a
-    non-empty string url field containing an absolute URL with a hostname.
+    non-empty string url field containing an absolute URL or a bare hostname.
     Invalid JSONL records or URLs stop processing with a line-numbered error on
-    stderr.  Only accepted records are emitted.  Ports, paths, queries, and
-    fragments do not affect scope matching.
+    stderr.  Only accepted records are emitted.  Ports, queries, and fragments
+    do not affect scope matching.  Bare hostnames have no path to check.

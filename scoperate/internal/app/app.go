@@ -28,8 +28,9 @@ type Rule struct {
 }
 
 type Filter struct {
-	include []Rule
-	exclude []Rule
+	include           []Rule
+	exclude           []Rule
+	excludeSubstrings []string
 }
 
 func Run(args []string, input io.Reader, output io.Writer) error {
@@ -93,12 +94,12 @@ func Run(args []string, input io.Reader, output io.Writer) error {
 			return fmt.Errorf("stdin line %d: url must be a non-empty string", line)
 		}
 
-		host, err := hostnameFromURL(value)
+		host, path, err := hostAndPathFromURL(value)
 		if err != nil {
 			return fmt.Errorf("stdin line %d: invalid url %q: %w", line, value, err)
 		}
 
-		if filter.Allows(host) {
+		if filter.allows(host, path) {
 			if _, err := writer.Write(record); err != nil {
 				return fmt.Errorf("write output: %w", err)
 			}
@@ -169,6 +170,16 @@ func LoadFilter(r io.Reader) (*Filter, error) {
 	}
 
 	for _, pattern := range config.Exclude {
+		trimmed := strings.TrimSpace(pattern)
+		if len(trimmed) >= 2 && strings.HasPrefix(trimmed, "*") && strings.HasSuffix(trimmed, "*") {
+			fragment := trimmed[1 : len(trimmed)-1]
+			if fragment == "" || strings.ContainsAny(fragment, "*?#") || strings.Contains(fragment, "://") {
+				return nil, fmt.Errorf("invalid exclude pattern %q: expected a non-empty hostname or path fragment between two asterisks", pattern)
+			}
+			filter.excludeSubstrings = append(filter.excludeSubstrings, fragment)
+			continue
+		}
+
 		rule, err := parseRule(pattern)
 		if err != nil {
 			return nil, fmt.Errorf("invalid exclude pattern %q: %w", pattern, err)
@@ -245,52 +256,58 @@ func normalizeHost(host string) (string, error) {
 	return host, nil
 }
 
-func hostnameFromURL(raw string) (string, error) {
+func hostAndPathFromURL(raw string) (string, string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", errors.New("value is empty")
+		return "", "", errors.New("value is empty")
 	}
 
 	host := raw
+	path := ""
 	if strings.Contains(raw, "://") {
 		parsed, err := url.Parse(raw)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 
 		if parsed.Scheme == "" || parsed.Hostname() == "" {
-			return "", errors.New("URL must be absolute and include a hostname")
+			return "", "", errors.New("URL must be absolute and include a hostname")
 		}
 
 		host = parsed.Hostname()
+		path = parsed.Path
 	} else if strings.ContainsAny(raw, "/?#@") {
-		return "", errors.New("expected an absolute URL or a bare hostname")
+		return "", "", errors.New("expected an absolute URL or a bare hostname")
 	}
 
 	wildcard := strings.HasPrefix(host, "*.")
 	if wildcard {
 		host = strings.TrimPrefix(host, "*.")
 	} else if strings.Contains(host, "*") {
-		return "", errors.New("wildcard is only supported as a leading '*.'")
+		return "", "", errors.New("wildcard is only supported as a leading '*.'")
 	}
 
 	host, err := normalizeHost(host)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	if wildcard {
 		if net.ParseIP(host) != nil {
-			return "", errors.New("wildcard hostnames cannot target IP addresses")
+			return "", "", errors.New("wildcard hostnames cannot target IP addresses")
 		}
 
-		return "*." + host, nil
+		host = "*." + host
 	}
 
-	return host, nil
+	return host, path, nil
 }
 
 func (f *Filter) Allows(host string) bool {
+	return f.allows(host, "")
+}
+
+func (f *Filter) allows(host, path string) bool {
 	wildcard := strings.HasPrefix(host, "*.")
 	if wildcard {
 		host = strings.TrimPrefix(host, "*.")
@@ -301,6 +318,12 @@ func (f *Filter) Allows(host string) bool {
 	host, err := normalizeHost(host)
 	if err != nil {
 		return false
+	}
+
+	for _, fragment := range f.excludeSubstrings {
+		if strings.Contains(host, strings.ToLower(fragment)) || strings.Contains(path, fragment) {
+			return false
+		}
 	}
 
 	bestSpecificity := -1
